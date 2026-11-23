@@ -10,7 +10,7 @@ client = OpenAI(
 def bug_detector(state: PRReviewState):
     """Agent 2 — Detects bugs, security issues and code smells"""
     
-    SYSTEM_PROMPT = """
+    SYSTEM_PROMPT = "
     You are an expert bug detection and security analysis agent.
     
     Analyze the code diff for:
@@ -37,10 +37,7 @@ def bug_detector(state: PRReviewState):
     #         {"role": "user", "content": f"""
     #             Diff Analysis:
     #             {state.diff_analysis}
-    #             Raw Diff:
-    #             {state.pr_diff}
-    #         """}
-    #     ]
+    #             Raw Di
     )
     
     # bugs = response.choices[0].message.content
