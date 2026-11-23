@@ -8,8 +8,8 @@ from qdrant_client.models import Distance, VectorParams, PointStruct
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
 # Clients
-qdrant = QdrantClient(url=os.getenv("QDRANT_URL"))
-co = cohere.Client(os.getenv("COHERE_API_KEY"))
+# qdrant = QdrantClient(url=os.getenv("QDRANT_URL"))
+# co = cohere.Client(os.getenv("COHERE_API_KEY"))
 embedding_model = GoogleGenerativeAIEmbeddings(
     model="models/gemini-embedding-001",
     google_api_key=os.getenv("GEMINI_API_KEY")
