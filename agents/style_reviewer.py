@@ -1,11 +1,5 @@
-import os
-from openai import OpenAI
 from schema.state import PRReviewState
-
-client = OpenAI(
-    api_key=os.getenv("GROQ_API_KEY"),
-    base_url="https://api.groq.com/openai/v1"
-)
+from utils.llm import call_llm
 
 def style_reviewer(state: PRReviewState):
     """Agent 3 — Reviews code style, best practices and clean code"""
@@ -29,8 +23,7 @@ def style_reviewer(state: PRReviewState):
     Be constructive and educational.
     """
     
-    response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+    style_issues = call_llm(
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": f"""
@@ -41,8 +34,6 @@ def style_reviewer(state: PRReviewState):
             }
         ]
     )
-    
-    style_issues = response.choices[0].message.content
     
     return {
         "style_issues": [style_issues]

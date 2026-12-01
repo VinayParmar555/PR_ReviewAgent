@@ -1,13 +1,7 @@
-import os
-from openai import OpenAI
 from schema.state import PRReviewState
 from tools.github_tools import get_pr_diff, get_pr_info
 from memory.qdrant_store import search_similar_reviews
-
-client = OpenAI(
-    api_key=os.getenv("GROQ_API_KEY"),
-    base_url="https://api.groq.com/openai/v1"
-)
+from utils.llm import call_llm
 
 def diff_analyzer(state: PRReviewState):
     """Agent 1 — Analyzes PR diff and understands what changed"""
@@ -34,8 +28,7 @@ def diff_analyzer(state: PRReviewState):
     Be concise and technical.
     """
 
-    response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+    analysis = call_llm(
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": f"""
@@ -47,8 +40,6 @@ def diff_analyzer(state: PRReviewState):
             }
         ]
     )
-    
-    analysis = response.choices[0].message.content
     
     return {
         "pr_diff": pr_diff,

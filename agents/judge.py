@@ -1,17 +1,11 @@
-import os
 import logging
 from tools.github_tools import post_pr_comment
-from openai import OpenAI
 from schema.state import PRReviewState
 from memory.mongo_store import save_review_sync
 from memory.qdrant_store import store_review
+from utils.llm import call_llm
 
 logger = logging.getLogger(__name__)
-
-client = OpenAI(
-    api_key=os.getenv("GROQ_API_KEY"),
-    base_url="https://api.groq.com/openai/v1"
-)
 
 def judge(state: PRReviewState):
     """Agent 4 — Combines all reports and generates final review"""
@@ -32,8 +26,7 @@ def judge(state: PRReviewState):
     Format your review clearly with sections.
     """
     
-    response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+    final_review = call_llm(
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": f"""
@@ -48,18 +41,13 @@ def judge(state: PRReviewState):
             }
         ]
     )
-
-    final_review = response.choices[0].message.content
     
-    summary_response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+    summary = call_llm(
         messages=[
             {"role": "system", "content": "Summarize this PR review in 5-6 bullet points max. Keep it concise for GitHub comment."},
             {"role": "user", "content": final_review}
         ]
     )
-
-    summary = summary_response.choices[0].message.content
 
     posted = post_pr_comment(
         repo_name=state.repo_name,

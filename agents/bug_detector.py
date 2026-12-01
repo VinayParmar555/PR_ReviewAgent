@@ -1,11 +1,5 @@
-import os
-from openai import OpenAI
 from schema.state import PRReviewState
-
-client = OpenAI(
-    api_key=os.getenv("GROQ_API_KEY"),
-    base_url="https://api.groq.com/openai/v1"
-)
+from utils.llm import call_llm
 
 def bug_detector(state: PRReviewState):
     """Agent 2 — Detects bugs, security issues and code smells"""
@@ -29,8 +23,7 @@ def bug_detector(state: PRReviewState):
     Be specific and technical.
     """
     
-    response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+    bugs = call_llm(
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": f"""
@@ -42,8 +35,6 @@ def bug_detector(state: PRReviewState):
             }
         ]
     )
-
-    bugs = response.choices[0].message.content
     
     return {
         "bugs_found": [bugs]
