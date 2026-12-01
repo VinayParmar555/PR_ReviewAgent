@@ -10,7 +10,7 @@ client = OpenAI(
 def bug_detector(state: PRReviewState):
     """Agent 2 — Detects bugs, security issues and code smells"""
     
-    SYSTEM_PROMPT = """
+    SYSTEM_PROMPT = "
     You are an expert bug detection and security analysis agent.
     
     Analyze the code diff for:
@@ -29,21 +29,18 @@ def bug_detector(state: PRReviewState):
     Be specific and technical.
     """
     
-    response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": f"""
-                Diff Analysis Context:
-                {state.diff_analysis}
 
-                Raw Diff:
-                {state.pr_diff}"""
-            }
-        ]
+    # response = client.chat.completions.create(
+    #     model="llama-3.3-70b-versatile",
+    #     messages=[
+    #         {"role": "system", "content": SYSTEM_PROMPT},
+    #         {"role": "user", "content": f"""
+    #             Diff Analysis:
+    #             {state.diff_analysis}
+    #             Raw Di
     )
-
-    bugs = response.choices[0].message.content
+    
+    # bugs = response.choices[0].message.content
     
     return {
         "bugs_found": [bugs]
