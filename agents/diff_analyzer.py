@@ -1,12 +1,13 @@
+import os
+from utils.llm import call_llm, truncate_diff
 from schema.state import PRReviewState
 from tools.github_tools import get_pr_diff, get_pr_info
 from memory.qdrant_store import search_similar_reviews
-from utils.llm import call_llm
 
 def diff_analyzer(state: PRReviewState):
     """Agent 1 — Analyzes PR diff and understands what changed"""
 
-    pr_diff = get_pr_diff(state.repo_name, state.pr_number)
+    pr_diff = truncate_diff(get_pr_diff(state.repo_name, state.pr_number))
     pr_info = get_pr_info(state.repo_name, state.pr_number)
 
     similar = search_similar_reviews(pr_diff[:500])
@@ -28,8 +29,7 @@ def diff_analyzer(state: PRReviewState):
     Be concise and technical.
     """
 
-    analysis = call_llm(
-        messages=[
+    analysis = call_llm(messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": f"""
                     PR Title: {pr_info['title']}
@@ -38,8 +38,7 @@ def diff_analyzer(state: PRReviewState):
                     Files Changed: {pr_info['files_changed']}
                     Diff: {pr_diff}"""
             }
-        ]
-    )
+        ])
     
     return {
         "pr_diff": pr_diff,

@@ -1,9 +1,10 @@
+import os
 import logging
 from tools.github_tools import post_pr_comment
+from utils.llm import call_llm
 from schema.state import PRReviewState
 from memory.mongo_store import save_review_sync
 from memory.qdrant_store import store_review
-from utils.llm import call_llm
 
 logger = logging.getLogger(__name__)
 
@@ -26,8 +27,7 @@ def judge(state: PRReviewState):
     Format your review clearly with sections.
     """
     
-    final_review = call_llm(
-        messages=[
+    final_review = call_llm(messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": f"""
                 === Diff Analysis ===
@@ -39,15 +39,12 @@ def judge(state: PRReviewState):
                 === Style Issues ===
                 {state.style_issues[0] if state.style_issues else "None"}"""
             }
-        ]
-    )
+        ])
     
-    summary = call_llm(
-        messages=[
+    summary = call_llm(messages=[
             {"role": "system", "content": "Summarize this PR review in 5-6 bullet points max. Keep it concise for GitHub comment."},
             {"role": "user", "content": final_review}
-        ]
-    )
+        ])
 
     posted = post_pr_comment(
         repo_name=state.repo_name,

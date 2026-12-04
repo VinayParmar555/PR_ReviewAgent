@@ -2,14 +2,13 @@ import os
 import re
 import json
 from dotenv import load_dotenv
-from openai import OpenAI
+from utils.llm import call_llm, MODEL as LLM_MODEL
 
 load_dotenv()
 
-judge_llm = OpenAI(
-    api_key=os.getenv("GROQ_API_KEY"),
-    base_url="https://api.groq.com/openai/v1"
-)
+# Judge model: defaults to the same Nemotron LLM as the pipeline. Set JUDGE_MODEL to use a
+# different NVIDIA-hosted model (a judge that differs from the generator reduces self-preference bias).
+JUDGE_MODEL = os.getenv("JUDGE_MODEL", LLM_MODEL)
 
 # CODE-BASED EVALUATORS (deterministic, fast)
 
@@ -174,7 +173,7 @@ def review_has_structure(inputs: dict, outputs: dict, reference_outputs: dict) -
     }
 
 
-#  LLM-AS-JUDGE EVALUATORS (semantic, using Groq)
+#  LLM-AS-JUDGE EVALUATORS (semantic, using Nemotron)
 
 def review_quality_llm_judge(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
     """Uses an LLM to holistically score the review quality.
@@ -218,16 +217,14 @@ def review_quality_llm_judge(inputs: dict, outputs: dict, reference_outputs: dic
     }}"""
 
     try:
-        response = judge_llm.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+        result_text = call_llm(
             messages=[
                 {"role": "system", "content": "You are a precise evaluation judge. Respond ONLY with valid JSON."},
                 {"role": "user", "content": judge_prompt}
             ],
+            model=JUDGE_MODEL,
             temperature=0,
         )
-
-        result_text = response.choices[0].message.content.strip()
         
         # Extract JSON from response (handle markdown code blocks)
         json_match = re.search(r'\{[\s\S]*\}', result_text)
@@ -299,16 +296,14 @@ def hallucination_check(inputs: dict, outputs: dict, reference_outputs: dict) ->
     }}"""
 
     try:
-        response = judge_llm.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+        result_text = call_llm(
             messages=[
                 {"role": "system", "content": "You are a precise hallucination detector. Respond ONLY with valid JSON."},
                 {"role": "user", "content": judge_prompt}
             ],
+            model=JUDGE_MODEL,
             temperature=0,
         )
-
-        result_text = response.choices[0].message.content.strip()
         json_match = re.search(r'\{[\s\S]*\}', result_text)
         if json_match:
             result = json.loads(json_match.group())

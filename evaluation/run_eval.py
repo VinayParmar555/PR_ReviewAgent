@@ -7,12 +7,13 @@ from dotenv import load_dotenv
 load_dotenv()
 from langsmith import Client, traceable, evaluate
 from evaluation.dataset import GOLDEN_EXAMPLES, EVAL_DATASET_NAME
-from evaluation.evaluators import ALL_EVALUATORS
+from evaluation.evaluators import ALL_EVALUATORS, JUDGE_MODEL
 from agents.diff_analyzer import diff_analyzer
 from agents.bug_detector import bug_detector
 from agents.style_reviewer import style_reviewer
 from agents.judge import judge as judge_agent
-from openai import OpenAI
+from utils.llm import call_llm, MODEL as LLM_MODEL
+from memory.qdrant_store import EMBED_MODEL, RERANK_MODEL
 from schema.state import PRReviewState
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s — %(levelname)s — %(message)s")
@@ -57,11 +58,6 @@ def setup_dataset() -> str:
 
 #  Step 2: Define the target function (the system under test)
 
-client = OpenAI(
-    api_key=os.getenv("GROQ_API_KEY"),
-    base_url="https://api.groq.com/openai/v1"
-)
-
 @traceable(name="pr_review_pipeline")
 def target(inputs: dict) -> dict:
     """Run the full PR review pipeline on a synthetic PR diff.
@@ -81,9 +77,7 @@ def target(inputs: dict) -> dict:
 
     #  Agent 1: Diff Analyzer (bypass GitHub API, inject diff directly)
 
-    analysis_response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
-        messages=[
+    diff_analysis = call_llm(messages=[
             {"role": "system", "content": 
                 """You are an expert code diff analyzer.
                 Analyze:
@@ -94,9 +88,7 @@ def target(inputs: dict) -> dict:
                 Be concise and technical."""
             },
             {"role": "user", "content": f"PR Title: {pr_title}\nPR Description: {pr_description}\nDiff:\n{pr_diff}"}
-        ]
-    )
-    diff_analysis = analysis_response.choices[0].message.content
+        ])
     time.sleep(4)
 
     #  Agent 2: Bug Detector
@@ -118,9 +110,7 @@ def target(inputs: dict) -> dict:
     #  Agent 4: Judge (skip GitHub comment posting + DB saves)
     state_for_judge = state_for_style.model_copy(update=style_result)
 
-    judge_response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
-        messages=[
+    final_review = call_llm(messages=[
             {"role": "system", "content": """You are a senior software engineer doing a final PR review.
             You have received reports from 3 specialized agents:
             1. Diff Analyzer — what changed
@@ -143,20 +133,13 @@ def target(inputs: dict) -> dict:
 
             === Style Issues ===
             {state_for_judge.style_issues[0] if state_for_judge.style_issues else "None"}"""}
-        ]
-    )
-
-    final_review = judge_response.choices[0].message.content
+        ])
     time.sleep(4)
 
-    summary_response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
-        messages=[
+    review_summary = call_llm(messages=[
             {"role": "system", "content": "Summarize this PR review in 5-6 bullet points max. Keep it concise."},
             {"role": "user", "content": final_review}
-        ]
-    )
-    review_summary = summary_response.choices[0].message.content
+        ])
     time.sleep(4)
 
     return {
@@ -182,7 +165,8 @@ def run_evaluation():
 
     # Experiment metadata (shows in LangSmith UI)
     experiment_metadata = {
-        "models": ["groq:llama-3.3-70b-versatile"],
+        "models": [f"nvidia:{LLM_MODEL}", f"nvidia:{EMBED_MODEL}", f"nvidia:{RERANK_MODEL}"],
+        "judge_model": f"nvidia:{JUDGE_MODEL}",
         "prompts": ["diff_analyzer_v1", "bug_detector_v1", "style_reviewer_v1", "judge_v1"],
     }
 

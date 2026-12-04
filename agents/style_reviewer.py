@@ -1,5 +1,6 @@
-from schema.state import PRReviewState
+import os
 from utils.llm import call_llm
+from schema.state import PRReviewState
 
 def style_reviewer(state: PRReviewState):
     """Agent 3 — Reviews code style, best practices and clean code"""
@@ -23,8 +24,7 @@ def style_reviewer(state: PRReviewState):
     Be constructive and educational.
     """
     
-    style_issues = call_llm(
-        messages=[
+    style_issues = call_llm(messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": f"""
                 Diff Analysis:
@@ -32,8 +32,7 @@ def style_reviewer(state: PRReviewState):
                 Raw Diff:
                 {state.pr_diff}"""
             }
-        ]
-    )
+        ])
     
     return {
         "style_issues": [style_issues]

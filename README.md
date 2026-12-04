@@ -34,7 +34,7 @@ When a Pull Request is opened or updated on GitHub, this system:
 
 - **Multi-agent pipeline** — 4 specialized agents, each with a distinct role
 - **Semantic memory** — Qdrant stores past reviews; similar PRs surface relevant context automatically
-- **Hybrid search** — Dense embeddings (Gemini) + Cohere reranking for best retrieval quality
+- **Two-stage retrieval** — Dense embeddings (Nemotron Embed 8B) + Nemotron Rerank 8B for better retrieval quality
 - **Background processing** — FastAPI responds to GitHub in <2s; review runs asynchronously
 - **Full observability** — Every agent run traced in LangSmith with latency breakdowns
 - **Checkpointing** — SQLite-backed LangGraph state; failed reviews can resume mid-pipeline
@@ -47,9 +47,9 @@ When a Pull Request is opened or updated on GitHub, this system:
 | Layer | Technology |
 |---|---|
 | Agent Orchestration | LangGraph |
-| LLM | Groq (llama-3.3-70b-versatile) |
-| Embeddings | Google Gemini (gemini-embedding-001) |
-| Reranking | Cohere rerank-english-v3.0 |
+| LLM | NVIDIA Nemotron 3.5 Super VL (nvidia/nemotron-3.5-super-vl-120b-a12b) |
+| Embeddings | NVIDIA Nemotron 3.5 Embed 8B |
+| Reranking | NVIDIA Nemotron 3.5 Rerank 8B |
 | Vector Store | Qdrant |
 | Document Store | MongoDB + Beanie ODM |
 | Checkpointing | SQLite |
@@ -74,7 +74,7 @@ PR_ReviewAgent/
 │   └── background.py         # Async background review task
 ├── memory/
 │   ├── mongo_store.py        # MongoDB CRUD operations
-│   └── qdrant_store.py       # Qdrant vector store + hybrid search
+│   └── qdrant_store.py       # Qdrant vector store + dense search + rerank
 ├── schema/
 │   ├── state.py              # PRReviewState — Pydantic LangGraph state
 │   └── review.py             # PRReview — Beanie document model
@@ -114,9 +114,7 @@ cp .env.example .env
 Fill in your API keys in `.env`:
 
 ```env
-GROQ_API_KEY=your_groq_key
-GEMINI_API_KEY=your_gemini_key
-COHERE_API_KEY=your_cohere_key
+NVIDIA_API_KEY=your_nvidia_api_key
 GITHUB_TOKEN=your_github_pat
 MONGO_URI=mongodb://admin:admin@localhost:27017
 QDRANT_URL=http://localhost:6333

@@ -7,7 +7,7 @@ class TestDiffAnalyzer:
     @patch("agents.diff_analyzer.search_similar_reviews")
     @patch("agents.diff_analyzer.get_pr_info")
     @patch("agents.diff_analyzer.get_pr_diff")
-    @patch("agents.diff_analyzer.client")
+    @patch("utils.llm.client")
     def test_returns_expected_keys(
         self, mock_client, mock_get_diff, mock_get_info, mock_search,
         sample_pr_state, mock_openai_response, sample_pr_diff
@@ -36,7 +36,7 @@ class TestDiffAnalyzer:
     @patch("agents.diff_analyzer.search_similar_reviews")
     @patch("agents.diff_analyzer.get_pr_info")
     @patch("agents.diff_analyzer.get_pr_diff")
-    @patch("agents.diff_analyzer.client")
+    @patch("utils.llm.client")
     def test_uses_past_context(
         self, mock_client, mock_get_diff, mock_get_info, mock_search,
         sample_pr_state, mock_openai_response
@@ -63,7 +63,7 @@ class TestDiffAnalyzer:
     @patch("agents.diff_analyzer.search_similar_reviews")
     @patch("agents.diff_analyzer.get_pr_info")
     @patch("agents.diff_analyzer.get_pr_diff")
-    @patch("agents.diff_analyzer.client")
+    @patch("utils.llm.client")
     def test_no_past_reviews_fallback(
         self, mock_client, mock_get_diff, mock_get_info, mock_search,
         sample_pr_state, mock_openai_response
@@ -86,7 +86,7 @@ class TestDiffAnalyzer:
 class TestBugDetector:
     """Tests for the bug_detector agent."""
 
-    @patch("agents.bug_detector.client")
+    @patch("utils.llm.client")
     def test_returns_bugs_found_key(
         self, mock_client, mock_openai_response, sample_pr_diff, sample_diff_analysis
     ):
@@ -112,7 +112,7 @@ class TestBugDetector:
         assert len(result["bugs_found"]) == 1
         assert "Command injection" in result["bugs_found"][0]
 
-    @patch("agents.bug_detector.client")
+    @patch("utils.llm.client")
     def test_no_bugs_found(self, mock_client, mock_openai_response):
         """Should handle 'no bugs found' case correctly."""
         mock_client.chat.completions.create.return_value = mock_openai_response(
@@ -133,7 +133,7 @@ class TestBugDetector:
 
         assert "No critical bugs found" in result["bugs_found"][0]
 
-    @patch("agents.bug_detector.client")
+    @patch("utils.llm.client")
     def test_includes_diff_in_prompt(self, mock_client, mock_openai_response):
         """Should include both diff_analysis and pr_diff in the user prompt."""
         mock_client.chat.completions.create.return_value = mock_openai_response("bugs")
@@ -159,7 +159,7 @@ class TestBugDetector:
 class TestStyleReviewer:
     """Tests for the style_reviewer agent."""
 
-    @patch("agents.style_reviewer.client")
+    @patch("utils.llm.client")
     def test_returns_style_issues_key(
         self, mock_client, mock_openai_response, sample_pr_diff, sample_diff_analysis
     ):
@@ -185,7 +185,7 @@ class TestStyleReviewer:
         assert len(result["style_issues"]) == 1
         assert "type hints" in result["style_issues"][0]
 
-    @patch("agents.style_reviewer.client")
+    @patch("utils.llm.client")
     def test_includes_diff_in_prompt(self, mock_client, mock_openai_response):
         """Should include both analysis and raw diff in prompt."""
         mock_client.chat.completions.create.return_value = mock_openai_response("style")
@@ -207,9 +207,9 @@ class TestStyleReviewer:
         assert "raw diff" in user_msg
         assert "analysis" in user_msg
 
-    @patch("agents.style_reviewer.client")
+    @patch("utils.llm.client")
     def test_uses_correct_model(self, mock_client, mock_openai_response):
-        """Should use the llama-3.3-70b-versatile model."""
+        """Should use the Nemotron model configured in utils.llm."""
         mock_client.chat.completions.create.return_value = mock_openai_response("style result")
 
         from schema.state import PRReviewState
@@ -225,7 +225,7 @@ class TestStyleReviewer:
         style_reviewer(state)
 
         call_args = mock_client.chat.completions.create.call_args
-        assert call_args.kwargs["model"] == "llama-3.3-70b-versatile"
+        assert call_args.kwargs["model"] == "nvidia/nemotron-3.5-super-vl-120b-a12b"
 
 class TestJudge:
     """Tests for the judge agent."""
@@ -233,7 +233,7 @@ class TestJudge:
     @patch("agents.judge.store_review")
     @patch("agents.judge.save_review_sync")
     @patch("agents.judge.post_pr_comment")
-    @patch("agents.judge.client")
+    @patch("utils.llm.client")
     def test_returns_expected_keys(
         self, mock_client, mock_post, mock_mongo, mock_qdrant,
         mock_openai_response, sample_pr_state_full
@@ -258,7 +258,7 @@ class TestJudge:
     @patch("agents.judge.store_review")
     @patch("agents.judge.save_review_sync")
     @patch("agents.judge.post_pr_comment")
-    @patch("agents.judge.client")
+    @patch("utils.llm.client")
     def test_posts_comment_to_github(
         self, mock_client, mock_post, mock_mongo, mock_qdrant,
         mock_openai_response, sample_pr_state_full
@@ -282,7 +282,7 @@ class TestJudge:
     @patch("agents.judge.store_review")
     @patch("agents.judge.save_review_sync")
     @patch("agents.judge.post_pr_comment")
-    @patch("agents.judge.client")
+    @patch("utils.llm.client")
     def test_saves_to_mongodb(
         self, mock_client, mock_post, mock_mongo, mock_qdrant,
         mock_openai_response, sample_pr_state_full
@@ -304,7 +304,7 @@ class TestJudge:
     @patch("agents.judge.store_review")
     @patch("agents.judge.save_review_sync")
     @patch("agents.judge.post_pr_comment")
-    @patch("agents.judge.client")
+    @patch("utils.llm.client")
     def test_saves_to_qdrant(
         self, mock_client, mock_post, mock_mongo, mock_qdrant,
         mock_openai_response, sample_pr_state_full
@@ -326,7 +326,7 @@ class TestJudge:
     @patch("agents.judge.store_review")
     @patch("agents.judge.save_review_sync")
     @patch("agents.judge.post_pr_comment")
-    @patch("agents.judge.client")
+    @patch("utils.llm.client")
     def test_handles_mongodb_failure_gracefully(
         self, mock_client, mock_post, mock_mongo, mock_qdrant,
         mock_openai_response, sample_pr_state_full
@@ -348,7 +348,7 @@ class TestJudge:
     @patch("agents.judge.store_review")
     @patch("agents.judge.save_review_sync")
     @patch("agents.judge.post_pr_comment")
-    @patch("agents.judge.client")
+    @patch("utils.llm.client")
     def test_handles_qdrant_failure_gracefully(
         self, mock_client, mock_post, mock_mongo, mock_qdrant,
         mock_openai_response, sample_pr_state_full
@@ -370,7 +370,7 @@ class TestJudge:
     @patch("agents.judge.store_review")
     @patch("agents.judge.save_review_sync")
     @patch("agents.judge.post_pr_comment")
-    @patch("agents.judge.client")
+    @patch("utils.llm.client")
     def test_handles_empty_bugs_and_style(
         self, mock_client, mock_post, mock_mongo, mock_qdrant,
         mock_openai_response
@@ -402,7 +402,7 @@ class TestJudge:
     @patch("agents.judge.store_review")
     @patch("agents.judge.save_review_sync")
     @patch("agents.judge.post_pr_comment")
-    @patch("agents.judge.client")
+    @patch("utils.llm.client")
     def test_makes_two_llm_calls(
         self, mock_client, mock_post, mock_mongo, mock_qdrant,
         mock_openai_response, sample_pr_state_full

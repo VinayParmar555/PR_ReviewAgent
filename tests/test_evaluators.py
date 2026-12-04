@@ -252,7 +252,7 @@ class TestReviewHasStructure:
 class TestReviewQualityLLMJudge:
     """Tests for the LLM-as-judge review quality evaluator."""
 
-    @patch("evaluation.evaluators.judge_llm")
+    @patch("utils.llm.client")
     def test_high_quality_review(self, mock_llm, mock_openai_response):
         """Should return high score for quality review."""
         mock_llm.chat.completions.create.return_value = mock_openai_response(
@@ -277,7 +277,7 @@ class TestReviewQualityLLMJudge:
         assert result["key"] == "review_quality"
         assert result["score"] == 0.88
 
-    @patch("evaluation.evaluators.judge_llm")
+    @patch("utils.llm.client")
     def test_llm_failure_returns_zero(self, mock_llm):
         """Should return 0.0 when LLM call fails."""
         mock_llm.chat.completions.create.side_effect = Exception("API timeout")
@@ -295,7 +295,7 @@ class TestReviewQualityLLMJudge:
 class TestHallucinationCheck:
     """Tests for the LLM-based hallucination detector."""
 
-    @patch("evaluation.evaluators.judge_llm")
+    @patch("utils.llm.client")
     def test_no_hallucination(self, mock_llm, mock_openai_response):
         """Should return 1.0 when all reported bugs are grounded."""
         mock_llm.chat.completions.create.return_value = mock_openai_response(
@@ -317,7 +317,7 @@ class TestHallucinationCheck:
 
         assert result["score"] == 1.0
 
-    @patch("evaluation.evaluators.judge_llm")
+    @patch("utils.llm.client")
     def test_hallucination_detected(self, mock_llm, mock_openai_response):
         """Should return low score when hallucinations detected."""
         mock_llm.chat.completions.create.return_value = mock_openai_response(
@@ -362,7 +362,7 @@ class TestHallucinationCheck:
 
         assert result["score"] == 1.0
 
-    @patch("evaluation.evaluators.judge_llm")
+    @patch("utils.llm.client")
     def test_llm_failure_returns_zero(self, mock_llm):
         """Should return 0.0 when hallucination check LLM fails."""
         mock_llm.chat.completions.create.side_effect = Exception("API error")
@@ -444,3 +444,24 @@ class TestGoldenDataset:
         for i, example in enumerate(GOLDEN_EXAMPLES):
             severity = example["outputs"].get("severity", "")
             assert severity in valid_severities, f"Example {i} has invalid severity: {severity}"
+
+
+class TestJudgeModelConfig:
+    """The LLM judge uses the shared NVIDIA client and the configured judge model."""
+
+    @patch("utils.llm.client")
+    def test_judge_uses_judge_model_and_zero_temperature(self, mock_client, mock_openai_response):
+        mock_client.chat.completions.create.return_value = mock_openai_response(
+            json.dumps({"overall": 0.5, "reasoning": "ok"})
+        )
+
+        from evaluation.evaluators import review_quality_llm_judge, JUDGE_MODEL
+        review_quality_llm_judge(
+            inputs={"pr_diff": "d"},
+            outputs={"final_review": "r"},
+            reference_outputs={"expected_verdict": "APPROVE", "must_detect_bugs": []},
+        )
+
+        kwargs = mock_client.chat.completions.create.call_args.kwargs
+        assert kwargs["model"] == JUDGE_MODEL
+        assert kwargs["temperature"] == 0

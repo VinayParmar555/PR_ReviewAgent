@@ -1,5 +1,6 @@
-from schema.state import PRReviewState
+import os
 from utils.llm import call_llm
+from schema.state import PRReviewState
 
 def bug_detector(state: PRReviewState):
     """Agent 2 — Detects bugs, security issues and code smells"""
@@ -23,8 +24,7 @@ def bug_detector(state: PRReviewState):
     Be specific and technical.
     """
     
-    bugs = call_llm(
-        messages=[
+    bugs = call_llm(messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": f"""
                 Diff Analysis Context:
@@ -33,8 +33,7 @@ def bug_detector(state: PRReviewState):
                 Raw Diff:
                 {state.pr_diff}"""
             }
-        ]
-    )
+        ])
     
     return {
         "bugs_found": [bugs]
