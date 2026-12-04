@@ -35,7 +35,8 @@ When a Pull Request is opened or updated on GitHub, this system:
 - **Multi-agent pipeline** — 4 specialized agents, each with a distinct role
 - **Semantic memory** — Qdrant stores past reviews; similar PRs surface relevant context automatically
 - **Two-stage retrieval** — Dense embeddings (Nemotron Embed 8B) + Nemotron Rerank 8B for better retrieval quality
-- **Background processing** — FastAPI responds to GitHub in <2s; review runs asynchronously
+- **Background processing** — FastAPI acknowledges the GitHub webhook immediately; the review runs asynchronously
+- **Webhook security** — GitHub payloads are verified with an HMAC-SHA256 signature
 - **Full observability** — Every agent run traced in LangSmith with latency breakdowns
 - **Checkpointing** — SQLite-backed LangGraph state; failed reviews can resume mid-pipeline
 - **Structured storage** — MongoDB with Beanie ODM stores full review history and acceptance rate analytics
@@ -70,7 +71,7 @@ PR_ReviewAgent/
 │   ├── style_reviewer.py     # Agent 3 — PEP 8, type hints, docstrings
 │   └── judge.py              # Agent 4 — Synthesize, verdict, post comment
 ├── graph/
-│   └── workflow.py           # LangGraph state machine + SQLite checkpointing
+│   ├── workflow.py           # LangGraph state machine + SQLite checkpointing
 │   └── background.py         # Async background review task
 ├── memory/
 │   ├── mongo_store.py        # MongoDB CRUD operations
@@ -79,10 +80,15 @@ PR_ReviewAgent/
 │   ├── state.py              # PRReviewState — Pydantic LangGraph state
 │   └── review.py             # PRReview — Beanie document model
 ├── tools/
-│   └── github_tools.py       # GitHub API — fetch diff, post comments
+│   ├── github_tools.py       # GitHub API — fetch diff, post comments
+│   └── github_utils.py       # Webhook signature verification
+├── utils/
+│   └── llm.py                # Shared LLM client, retries, diff truncation
+├── evaluation/               # Evaluation dataset, evaluators and runner
+├── tests/                    # Unit tests
 ├── main.py                   # FastAPI endpoints
 ├── docker-compose.yml
-├── Dockerfile
+├── DockerFile
 ├── .dockerignore
 ├── requirements.txt
 └── .env.example
@@ -116,12 +122,19 @@ Fill in your API keys in `.env`:
 ```env
 NVIDIA_API_KEY=your_nvidia_api_key
 GITHUB_TOKEN=your_github_pat
-MONGO_URI=mongodb://admin:admin@localhost:27017
-QDRANT_URL=http://localhost:6333
+GITHUB_WEBHOOK_SECRET=a_random_secret_you_choose
+MONGO_URI=mongodb://admin:admin@mongodb:27017
+QDRANT_URL=http://vector-db:6333
 LANGCHAIN_API_KEY=your_langsmith_key
 LANGCHAIN_TRACING_V2=true
 LANGCHAIN_PROJECT=pr-review-agent
 ```
+
+Notes:
+
+- `mongodb` and `vector-db` are the Docker Compose service names, which is what the API container uses to reach them. If you run the API outside Docker, use `localhost` instead.
+- Set `LANGCHAIN_TRACING_V2=false` if you don't use LangSmith.
+- The model names can be overridden with `LLM_MODEL`, `EMBED_MODEL` and `RERANK_MODEL` (see `.env.example`).
 
 ### 3. Start with Docker
 
@@ -129,23 +142,26 @@ LANGCHAIN_PROJECT=pr-review-agent
 docker compose up --build
 ```
 
-FastAPI server starts at `http://localhost:8000`
+The API is published on `http://localhost:8002` (container port 8000).
 
 ### 4. Set up GitHub Webhook
 
 ```bash
-# Expose local server
-ngrok http 8000
+# Expose local server (host port 8002)
+ngrok http 8002
 ```
 
 GitHub -> Repository -> Settings -> Webhooks -> Add webhook:
 - **Payload URL:** `https://your-ngrok-url/webhook/github`
 - **Content type:** `application/json`
+- **Secret:** the same value as `GITHUB_WEBHOOK_SECRET` in your `.env`
 - **Events:** Pull requests
+
+The free ngrok URL changes every time ngrok restarts, so update the Payload URL when that happens.
 
 ### 5. Raise a PR and watch the magic
 
-Open a Pull Request on your repository — the agent will automatically post a review comment within ~15 seconds.
+Open a Pull Request on your repository — the agent will automatically post a review comment on it.
 
 ---
 
@@ -153,30 +169,29 @@ Open a Pull Request on your repository — the agent will automatically post a r
 
 | Method | Endpoint | Description |
 |---|---|---|
+| `GET` | `/` | Health check |
 | `POST` | `/webhook/github` | GitHub webhook receiver |
 | `GET` | `/review/{owner}/{repo}/{pr}` | Manually trigger a review |
-| `GET` | `/stats/{owner}/{repo}` | Review history & acceptance rate |
+| `GET` | `/stats` | Review history & acceptance rate |
 
 ### Manual trigger example
 
 ```bash
-curl http://localhost:8000/review/VinayParmar555/PR_ReviewAgent/3
+curl http://localhost:8002/review/VinayParmar555/PR_ReviewAgent/3
 ```
 
 ---
 
 ## Observability
 
-All agent runs are traced in LangSmith:
+All agent runs are traced in LangSmith, with a latency breakdown per node:
 
 ```
 LangGraph
-  ├── diff_analyzer    ~4.9s   (GitHub API + Gemini embedding)
-  ├── bug_detector     ~2.1s   (LLM analysis)
-  ├── style_reviewer   ~2.1s   (LLM analysis)
-  └── judge            ~4.6s   (2x LLM + MongoDB + Qdrant)
-
-Average P50 latency: ~15s
+  ├── diff_analyzer    (GitHub API + Nemotron embedding & rerank + LLM)
+  ├── bug_detector     (LLM analysis)
+  ├── style_reviewer   (LLM analysis)
+  └── judge            (2x LLM + MongoDB + Qdrant)
 ```
 
 ---
