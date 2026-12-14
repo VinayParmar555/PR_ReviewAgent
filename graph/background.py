@@ -12,10 +12,10 @@ async def run_review(state: PRReviewState, config: dict):
         await loop.run_in_executor(None, graph.invoke, state, config)
         loggr.info(f"✅ Review completed: {state.repo_name} PR#{state.pr_number}")
 
-    except Exception as e:
-        logger.error(f"❌ Review failed: {e}")
-        post__comment(
-            repo_name=state.repo_name,
-            pr_number=state.pr_number,
-            comment=f"## 🤖 AI PR Review\n\n❌ Review failed: {str(e)}"
+    # except Exception as e:
+    #     logger.error(f"❌ Review failed: {e}")
+    #     post__comment(
+    #         repo_name=state.repo_name,
+    #         pr_number=state.pr_number,
+    #         comment=f"## 🤖 AI PR Review\n\n❌ Review failed: {str(e)}"
         )
