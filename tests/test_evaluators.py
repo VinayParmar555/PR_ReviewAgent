@@ -67,7 +67,15 @@ class TestVerdictCorrectness:
         assert result["score"] is False
 
 class TestBugDetectionRecall:
-    """Tests for the bug_detection_recall evaluator."""
+    """Tests for the bug_detection_recall evaluator (keyword matching)."""
+
+    @pytest.fixture(autouse=True)
+    def _no_semantic_fallback(self):
+        """Keep these tests deterministic and offline: the LLM second-chance finds nothing.
+
+        The semantic fallback itself is tested in tests/test_recall.py."""
+        with patch("evaluation.evaluators._llm_covered_issues", return_value=set()):
+            yield
 
     def test_full_recall(self):
         """Should return 1.0 when all bugs are detected."""

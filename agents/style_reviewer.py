@@ -1,5 +1,6 @@
 import os
 from utils.llm import call_llm
+from utils.verdict import STYLE_SEVERITY_GUIDE
 from schema.state import PRReviewState
 
 def style_reviewer(state: PRReviewState):
@@ -18,11 +19,12 @@ def style_reviewer(state: PRReviewState):
     7. Function/class design issues
     
     For each issue:
+    - Start with its severity tag
     - Point out the problem
     - Show the improved version
     
     Be constructive and educational.
-    """
+    """ + STYLE_SEVERITY_GUIDE
     
     style_issues = call_llm(messages=[
             {"role": "system", "content": SYSTEM_PROMPT},

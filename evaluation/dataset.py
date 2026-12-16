@@ -69,10 +69,9 @@ GOLDEN_EXAMPLES = [
             "pr_diff": """
             File: utils/validators.py
             Status: added
-            Additions: 18
+            Additions: 14
             Deletions: 0
             Diff:
-            +from typing import Optional
             +import re
             +
             +

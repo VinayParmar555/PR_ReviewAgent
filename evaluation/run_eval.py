@@ -1,8 +1,9 @@
 import warnings
 warnings.filterwarnings("ignore")
-import time
 import os
 import logging
+import contextvars
+from concurrent.futures import ThreadPoolExecutor
 from dotenv import load_dotenv
 load_dotenv()
 from langsmith import Client, traceable, evaluate
@@ -13,6 +14,7 @@ from agents.bug_detector import bug_detector
 from agents.style_reviewer import style_reviewer
 from agents.judge import judge as judge_agent
 from utils.llm import call_llm, MODEL as LLM_MODEL
+from utils.verdict import decide_verdict, build_judge_messages, append_verdict
 from memory.qdrant_store import EMBED_MODEL, RERANK_MODEL
 from schema.state import PRReviewState
 
@@ -20,6 +22,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s — %(levelname)s �
 logger = logging.getLogger(__name__)
 
 ls_client = Client()
+
+# Examples evaluated in parallel. NVIDIA's free tier is about 40 requests/min, and each
+# example uses roughly 6-7 requests/min, so 3-4 is safe. Override with EVAL_CONCURRENCY.
+EVAL_CONCURRENCY = int(os.getenv("EVAL_CONCURRENCY", "4"))
 
 #  Step 1: Create or reuse the golden dataset in LangSmith
 
@@ -69,7 +75,7 @@ def target(inputs: dict) -> dict:
         inputs: Dict with 'pr_diff', 'pr_title', 'pr_description'
     
     Returns:
-        Dict with 'bugs_found', 'style_issues', 'final_review', 'review_summary'
+        Dict with 'diff_analysis', 'bugs_found', 'style_issues', 'final_review'
     """
     pr_diff = inputs["pr_diff"]
     pr_title = inputs.get("pr_title", "Test PR")
@@ -89,65 +95,46 @@ def target(inputs: dict) -> dict:
             },
             {"role": "user", "content": f"PR Title: {pr_title}\nPR Description: {pr_description}\nDiff:\n{pr_diff}"}
         ])
-    time.sleep(4)
 
-    #  Agent 2: Bug Detector
-    state_for_bugs = PRReviewState(
+    #  Agents 2 + 3: Bug Detector and Style Reviewer run in PARALLEL,
+    #  matching the real LangGraph workflow (both fan out from diff_analyzer).
+    #  Each copy of the context keeps the LangSmith trace nested under this run.
+    state_for_review = PRReviewState(
         pr_url="https://github.com/eval/test/pull/1",
         pr_number=1,
         repo_name="eval/test",
         pr_diff=pr_diff,
         diff_analysis=diff_analysis,
     )
-    bug_result = bug_detector(state_for_bugs)
-    time.sleep(4)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        bug_future = pool.submit(contextvars.copy_context().run, bug_detector, state_for_review)
+        style_future = pool.submit(contextvars.copy_context().run, style_reviewer, state_for_review)
+        bug_result = bug_future.result()
+        style_result = style_future.result()
 
-    #  Agent 3: Style Reviewer
-    state_for_style = state_for_bugs.model_copy(update=bug_result)
-    style_result = style_reviewer(state_for_style)
-    time.sleep(4)
+    #  Agent 4: Judge (skip GitHub comment posting + DB saves).
+    #  Same shared logic as agents/judge.py: code decides the verdict from the
+    #  severity tags, the LLM writes the review, and the verdict line is appended.
+    state_for_judge = state_for_review.model_copy(update={**bug_result, **style_result})
 
-    #  Agent 4: Judge (skip GitHub comment posting + DB saves)
-    state_for_judge = state_for_style.model_copy(update=style_result)
+    bugs_text = state_for_judge.bugs_found[0] if state_for_judge.bugs_found else "None"
+    style_text = state_for_judge.style_issues[0] if state_for_judge.style_issues else "None"
+    verdict, reason = decide_verdict(bugs_text, style_text)
 
-    final_review = call_llm(messages=[
-            {"role": "system", "content": """You are a senior software engineer doing a final PR review.
-            You have received reports from 3 specialized agents:
-            1. Diff Analyzer — what changed
-            2. Bug Detector — bugs and security issues
-            3. Style Reviewer — code quality issues
+    final_review = append_verdict(
+        call_llm(messages=build_judge_messages(
+            state_for_judge.diff_analysis, bugs_text, style_text, verdict, reason
+        )),
+        verdict,
+    )
 
-            Your job:
-            1. Synthesize all reports into one clear, actionable review
-            2. Prioritize issues by severity (Critical, Major, Minor)
-            3. Give an overall verdict: APPROVE / REQUEST_CHANGES / NEEDS_DISCUSSION
-            4. Keep the tone constructive and professional
-
-            Format your review clearly with sections."""},
-                        {"role": "user", "content": f"""
-            === Diff Analysis ===
-            {state_for_judge.diff_analysis}
-
-            === Bugs Found ===
-            {state_for_judge.bugs_found[0] if state_for_judge.bugs_found else "None"}
-
-            === Style Issues ===
-            {state_for_judge.style_issues[0] if state_for_judge.style_issues else "None"}"""}
-        ])
-    time.sleep(4)
-
-    review_summary = call_llm(messages=[
-            {"role": "system", "content": "Summarize this PR review in 5-6 bullet points max. Keep it concise."},
-            {"role": "user", "content": final_review}
-        ])
-    time.sleep(4)
-
+    # NOTE: the production judge also makes a second LLM call to write a short GitHub
+    # summary. No evaluator scores it, so the eval skips it to save time.
     return {
         "diff_analysis": diff_analysis,
         "bugs_found": bug_result["bugs_found"][0] if bug_result.get("bugs_found") else "",
         "style_issues": style_result["style_issues"][0] if style_result.get("style_issues") else "",
         "final_review": final_review,
-        "review_summary": review_summary,
     }
 
 
@@ -181,7 +168,7 @@ def run_evaluation():
         evaluators=ALL_EVALUATORS,
         experiment_prefix="pr-review-agent",
         description="Full pipeline evaluation: diff analysis → bug detection → style review → judge",
-        max_concurrency=1,     # Conservative — each example makes 5 LLM calls
+        max_concurrency=EVAL_CONCURRENCY,  # examples in flight at once; ~6-7 requests/min each
         metadata=experiment_metadata,
     )
 

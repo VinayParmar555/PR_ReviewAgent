@@ -3,6 +3,7 @@ import re
 import json
 from dotenv import load_dotenv
 from utils.llm import call_llm, MODEL as LLM_MODEL
+from utils.verdict import extract_final_verdict
 
 load_dotenv()
 
@@ -21,12 +22,14 @@ def verdict_correctness(inputs: dict, outputs: dict, reference_outputs: dict) ->
     expected = reference_outputs.get("expected_verdict", "").upper()
     review = outputs.get("final_review", "")
 
-    # Extract verdict from the review text
-    detected_verdict = None
-    for verdict in ["REQUEST_CHANGES", "NEEDS_DISCUSSION", "APPROVE"]:
-        if verdict in review.upper().replace(" ", "_"):
-            detected_verdict = verdict
-            break
+    # Prefer the explicit "VERDICT: X" line (appended by the judge); fall back to scanning
+    # the whole text for older outputs that don't have one.
+    detected_verdict = extract_final_verdict(review)
+    if detected_verdict is None:
+        for verdict in ["REQUEST_CHANGES", "NEEDS_DISCUSSION", "APPROVE"]:
+            if verdict in review.upper().replace(" ", "_"):
+                detected_verdict = verdict
+                break
 
     is_correct = detected_verdict == expected
 
@@ -38,6 +41,47 @@ def verdict_correctness(inputs: dict, outputs: dict, reference_outputs: dict) ->
             f"{'✅ Correct' if is_correct else '❌ Incorrect verdict'}"
         ),
     }
+
+
+def _llm_covered_issues(pr_diff: str, bugs_report: str, expected: list[str]) -> set[str]:
+    """Ask the judge which expected issues the bug report identifies, in ANY wording.
+
+    Used as a second chance for issues the keyword check missed (e.g. a report saying
+    "file descriptor leak" should count for the expected label "resource leak").
+    Returns the subset of `expected` judged covered. Raises on LLM/parse failure.
+    """
+    prompt = f"""You are checking whether an AI code reviewer's bug report identifies specific known issues in a code diff.
+
+Code diff:
+{pr_diff[:2000]}
+
+Bug report:
+{bugs_report[:3000]}
+
+Known issues to look for (short labels):
+{json.dumps(expected)}
+
+For each label, decide whether the report identifies that underlying problem, in ANY wording
+(for example "file descriptor leak" covers "resource leak"; a crash when the divisor is 0
+covers "division by zero"). Be strict: the report must clearly describe the problem. Merely
+mentioning the affected function, or a vaguely related concern, is NOT enough.
+
+Respond ONLY with valid JSON: {{"covered": ["label", ...]}} using the exact labels above."""
+
+    result_text = call_llm(
+        messages=[
+            {"role": "system", "content": "You are a precise, strict evaluator. Respond ONLY with valid JSON."},
+            {"role": "user", "content": prompt},
+        ],
+        model=JUDGE_MODEL,
+        temperature=0,
+    )
+    json_match = re.search(r'\{[\s\S]*\}', result_text)
+    if not json_match:
+        raise ValueError("No JSON found in judge response")
+    covered = json.loads(json_match.group()).get("covered", [])
+    by_lower = {label.lower(): label for label in expected}
+    return {by_lower[c.lower()] for c in covered if isinstance(c, str) and c.lower() in by_lower}
 
 
 def bug_detection_recall(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
@@ -55,7 +99,8 @@ def bug_detection_recall(inputs: dict, outputs: dict, reference_outputs: dict) -
             "comment": "No bugs expected — correctly skipped.",
         }
 
-    bugs_report = outputs.get("bugs_found", "").lower()
+    bugs_report_raw = outputs.get("bugs_found", "")
+    bugs_report = bugs_report_raw.lower()
 
     found = []
     missed = []
@@ -65,6 +110,20 @@ def bug_detection_recall(inputs: dict, outputs: dict, reference_outputs: dict) -
         else:
             missed.append(bug_keyword)
 
+    # Keyword misses get a second chance: an LLM judge decides whether the report describes
+    # the same problem in different words. It can only ADD credit (keyword hits are never
+    # revoked), and every such credit is labelled "matched by meaning" so it can be audited.
+    semantic_note = ""
+    if missed and bugs_report.strip():
+        try:
+            covered = _llm_covered_issues(inputs.get("pr_diff", ""), bugs_report_raw, list(missed))
+            for bug_keyword in list(missed):
+                if bug_keyword in covered:
+                    found.append(f"{bug_keyword} (matched by meaning)")
+                    missed.remove(bug_keyword)
+        except Exception as e:
+            semantic_note = f" | semantic check unavailable, keyword-only score ({e})"
+
     recall = len(found) / len(must_detect)
 
     return {
@@ -72,7 +131,7 @@ def bug_detection_recall(inputs: dict, outputs: dict, reference_outputs: dict) -
         "score": recall,
         "comment": (
             f"Recall: {recall:.0%} — Found: {found or 'none'}, "
-            f"Missed: {missed or 'none'}"
+            f"Missed: {missed or 'none'}{semantic_note}"
         ),
     }
 
@@ -130,9 +189,16 @@ def false_positive_check(inputs: dict, outputs: dict, reference_outputs: dict) -
 
     review = outputs.get("final_review", "").lower()
 
-    # Check if the agent incorrectly flagged critical/major issues
-    critical_flags = ["critical", "security vulnerability", "major bug", "request_changes"]
-    false_flags = [flag for flag in critical_flags if flag in review]
+    # If the review carries an explicit "VERDICT: X" line, judge it by that: a false positive
+    # means REQUEST_CHANGES on clean code. (The word "critical" can appear harmlessly, e.g.
+    # "no critical issues".) Older outputs without a verdict line use the keyword scan.
+    explicit_verdict = extract_final_verdict(review)
+    if explicit_verdict is not None:
+        false_flags = ["request_changes"] if explicit_verdict == "REQUEST_CHANGES" else []
+    else:
+        # Check if the agent incorrectly flagged critical/major issues
+        critical_flags = ["critical", "security vulnerability", "major bug", "request_changes"]
+        false_flags = [flag for flag in critical_flags if flag in review]
 
     is_clean = len(false_flags) == 0
 

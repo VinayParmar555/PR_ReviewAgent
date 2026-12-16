@@ -44,7 +44,7 @@ _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
 
 @retry(
     reraise=True,
-    stop=stop_after_attempt(3),
+    stop=stop_after_attempt(5),
     wait=wait_exponential(multiplier=2, min=2, max=30),
     retry=retry_if_exception_type((RateLimitError, APITimeoutError, APIConnectionError, InternalServerError)),
     before_sleep=before_sleep_log(logger, logging.WARNING),
