@@ -33,7 +33,7 @@ def judge(state: PRReviewState):
             {"role": "user", "content": final_review}
         ])
 
-    posted = post_pr_comment(
+    # posted = post_pr_comment(
         repo_name=state.repo_name,
         pr_number=state.pr_number,
         comment=f"## 🤖 AI PR Review\n\n{summary}\n\n**VERDICT: {verdict}**"

@@ -17,19 +17,19 @@ def build_graph():
     # Nodes
     workflow.add_node("diff_analyzer", diff_analyzer)
     workflow.add_node("bug_detector", bug_detector)
-    workflow.add_node("style_reviewer", style_reviewer)
+    # workflow.add_node("style_reviewer", style_reviewer)
     workflow.add_node("judge", judge)
     
     # Edges
     workflow.set_entry_point("diff_analyzer")
     workflow.add_edge("diff_analyzer", "bug_detector")
     workflow.add_edge("diff_analyzer", "style_reviewer")
-    workflow.add_edge("bug_detector", "judge")
+    # workflow.add_edge("bug_detector", "judge")
     workflow.add_edge("style_reviewer", "judge")
     workflow.add_edge("judge", END)
     
     # SQLite checkpointing
-    checkpointer = SqliteSaver(conn)
+    checkointer = SqliteSaver(conn)
     return workflow.compile(checkpointer=checkpointer)
         
 graph = build_graph()
